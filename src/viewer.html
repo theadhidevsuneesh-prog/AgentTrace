@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentTrace</title>
+<style>
+  body { margin:0; font:14px system-ui,sans-serif; background:#0d1117; color:#e6edf3; display:flex; min-height:100vh; }
+  nav { width:280px; border-right:1px solid #30363d; padding:16px; } main { flex:1; padding:16px 24px; min-width:0; }
+  .run { padding:8px; border-radius:8px; cursor:pointer; margin-bottom:4px; } .run.on { background:#1f6feb33; }
+  small { color:#8b949e; display:block; }
+  details { border:1px solid #30363d; border-radius:8px; padding:8px 12px; margin-bottom:6px; background:#161b22; }
+  summary { cursor:pointer; } pre { white-space:pre-wrap; word-break:break-word; margin:8px 0 0; color:#c9d1d9; }
+  .tag { display:inline-block; font-size:11px; border-radius:4px; padding:1px 6px; margin-right:8px; background:#30363d; }
+  .llm { background:#8957e5; } .tool { background:#1f6feb; } .err, .removed { border-color:#f85149; }
+  .added { border-color:#3fb950; } .changed { border-color:#d29922; }
+  select { background:#21262d; color:inherit; border:1px solid #30363d; border-radius:6px; padding:4px; }
+</style>
+</head>
+<body>
+<nav><h2>AgentTrace</h2><div id="runs"></div></nav>
+<main><p>Compare with: <select id="other"><option value="">(none)</option></select></p><div id="steps"></div></main>
+<script>
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls ?? '', textContent: text ?? '' });
+const get = url => fetch(url).then(r => r.json());
+const $ = id => document.getElementById(id);
+let runs = [], current;
+
+function card(span, depth, extra, label) {
+  const d = el('details', `${extra ?? ''} ${span.error ? 'err' : ''}`);
+  d.style.marginLeft = `${depth * 24}px`;
+  const s = el('summary');
+  s.append(el('span', `tag ${span.kind}`, span.kind), el('b', '', span.name),
+    el('span', '', `  ${span.ms} ms${label ? ' · ' + label : ''}${span.error ? ' · ' + span.error : ''}`));
+  d.append(s, el('pre', '', 'input:  ' + JSON.stringify(span.input, null, 2)),
+    el('pre', '', 'output: ' + JSON.stringify(span.output, null, 2)));
+  return d;
+}
+
+async function show() {
+  const other = $('other').value, box = $('steps');
+  if (other) {
+    const rows = await get(`/api/diff?a=${encodeURIComponent(current)}&b=${encodeURIComponent(other)}`);
+    box.replaceChildren(...rows.map(r => card(r.b ?? r.a, 0, r.status,
+      r.status === 'changed' ? `changed ${r.fields.join(', ')}` : r.status)));
+  } else {
+    const spans = await get(`/api/run?name=${encodeURIComponent(current)}`);
+    const depth = new Map();
+    box.replaceChildren(...spans.map(s => {
+      depth.set(s.id, s.parent ? depth.get(s.parent) + 1 : 0);
+      return card(s, depth.get(s.id));
+    }));
+  }
+}
+
+function select(name) {
+  current = name;
+  document.querySelectorAll('.run').forEach(n => n.classList.toggle('on', n.dataset.name === name));
+  $('other').replaceChildren(new Option('(none)', ''), ...runs.filter(r => r.name !== name).map(r => new Option(r.name)));
+  show();
+}
+
+get('/api/runs').then(list => {
+  runs = list;
+  $('runs').replaceChildren(...list.map(r => {
+    const n = el('div', 'run', r.name);
+    n.dataset.name = r.name;
+    n.append(el('small', '', `${r.llmCalls} model · ${r.toolCalls} tool · ${r.errors} errors · ${r.tokens} tokens`));
+    n.onclick = () => select(r.name);
+    return n;
+  }));
+  if (list.length) select(list[0].name);
+  else $('steps').textContent = 'No runs yet. Try: npm run example';
+});
+$('other').onchange = show;
+</script>
+</body>
+</html>

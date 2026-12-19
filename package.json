@@ -1,0 +1,14 @@
+{
+  "name": "agenttrace",
+  "version": "1.0.0",
+  "description": "Local-first record, replay and diff for AI agent runs",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "agenttrace": "bin/agenttrace.js" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "example": "node examples/weather-agent.js",
+    "view": "node bin/agenttrace.js serve",
+    "test": "node --test"
+  }
+}
